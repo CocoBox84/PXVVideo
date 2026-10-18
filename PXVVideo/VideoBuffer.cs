@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Drawing;
 
 namespace PXVVideo;
@@ -18,26 +19,50 @@ public struct VideoBufferType { }
 
 public class VideoBuffer
 {
-	private const byte CurrentVersion = 1;
+	private const byte CurrentVersion = 2;
+	private const byte LegacyVersion = 1;
 
 	public static VideoBuffer ReadFromFile(string path)
 	{
 		byte[] file = File.ReadAllBytes(path);
-		int headerLength = MagicNumber.Value.Length + 4;
-		if (file.Length < headerLength)
+		int versionOffset = MagicNumber.Value.Length;
+		int legacyHeaderLength = versionOffset + 4;
+		if (file.Length < legacyHeaderLength)
 			throw new InvalidDataException("Video file is too short to contain a complete header.");
 
 		if (!file.AsSpan(0, MagicNumber.Value.Length).SequenceEqual(MagicNumber.Value))
 			throw new InvalidDataException("Magic number does not match!");
 
-		int version = file[MagicNumber.Value.Length];
-		int width = file[MagicNumber.Value.Length + 1];
-		int height = file[MagicNumber.Value.Length + 2];
-		int frameCount = file[MagicNumber.Value.Length + 3];
+		int version = file[versionOffset];
+		int width;
+		int height;
+		int frameCount;
+		int headerLength;
 
-		// Older files used the frame count in place of the version byte.
-		if (version != CurrentVersion && version != frameCount)
-			throw new InvalidDataException($"Video version {version} is not supported.");
+		if (version == CurrentVersion)
+		{
+			headerLength = versionOffset + 1 + 3 * sizeof(int);
+			if (file.Length < headerLength)
+				throw new InvalidDataException("Video file is too short to contain a complete header.");
+
+			width = BinaryPrimitives.ReadInt32LittleEndian(file.AsSpan(versionOffset + 1, sizeof(int)));
+			height = BinaryPrimitives.ReadInt32LittleEndian(file.AsSpan(versionOffset + 1 + sizeof(int), sizeof(int)));
+			frameCount = BinaryPrimitives.ReadInt32LittleEndian(file.AsSpan(versionOffset + 1 + 2 * sizeof(int), sizeof(int)));
+		}
+		else
+		{
+			headerLength = legacyHeaderLength;
+			width = file[versionOffset + 1];
+			height = file[versionOffset + 2];
+			frameCount = file[versionOffset + 3];
+
+			// Older files used the frame count in place of the version byte.
+			if (version != LegacyVersion && version != frameCount)
+				throw new InvalidDataException($"Video version {version} is not supported.");
+		}
+
+		if (width <= 0 || height <= 0 || frameCount < 0)
+			throw new InvalidDataException("Video dimensions must be positive and frame count cannot be negative.");
 
 		long expectedLength = headerLength + (long)width * height * frameCount * 4;
 		if (file.Length != expectedLength)
@@ -67,9 +92,9 @@ public class VideoBuffer
 		List<byte> file = new List<byte>();
 		file.AddRange(MagicNumber.Value);
 		file.Add(CurrentVersion);
-		file.Add(ToHeaderByte(video.dimensions.X, nameof(video.dimensions.X)));
-		file.Add(ToHeaderByte(video.dimensions.Y, nameof(video.dimensions.Y)));
-		file.Add(ToHeaderByte(video.frames.Length, nameof(video.frames)));
+		AddInt32LittleEndian(file, video.dimensions.X);
+		AddInt32LittleEndian(file, video.dimensions.Y);
+		AddInt32LittleEndian(file, video.frames.Length);
 
 		foreach (var f in video.frames)
 		{
@@ -90,11 +115,12 @@ public class VideoBuffer
 		File.WriteAllBytes(path, file.ToArray());
 	}
 
-	private static byte ToHeaderByte(int value, string name)
+	private static void AddInt32LittleEndian(List<byte> destination, int value)
 	{
-		if (value < 0 || value > byte.MaxValue)
-			throw new ArgumentOutOfRangeException(name, value, "Video header values must be between 0 and 255.");
-		return (byte)value;
+		Span<byte> bytes = stackalloc byte[sizeof(int)];
+		BinaryPrimitives.WriteInt32LittleEndian(bytes, value);
+		for (int i = 0; i < bytes.Length; i++)
+			destination.Add(bytes[i]);
 	}
 
 	public VideoBuffer(int width, int height, int maxframes)
