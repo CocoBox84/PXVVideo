@@ -1,0 +1,13 @@
+bin/
+obj/
+PXVVideo/bin/
+PXVVideo/obj/
+PXVideoTest/bin/
+PXVideoTest/obj/
+*.user
+*.suo
+*.cache
+*.log
+*.tmp
+*.bak
+*.swp
