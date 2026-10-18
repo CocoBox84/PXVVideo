@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="PXVideoTest/PXVideoTest.csproj" />
+  <Project Path="PXVVideo/PXVVideo.csproj" />
+</Solution>
