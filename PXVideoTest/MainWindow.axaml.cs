@@ -1,13 +1,14 @@
 using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using PXVVideo;
-using System.IO;
-using System.Runtime.InteropServices;
-using System.Threading.Tasks;
 
 namespace PXVideoTest;
 
@@ -65,9 +66,13 @@ public partial class MainWindow : Window
 
             var bitmap = new WriteableBitmap(
                 new PixelSize(width, height),
-                new Vector(96, 96),
+                new Vector(96, 96), // Dpi, but it looks fuzzy if the resolution is small.
                 PixelFormat.Bgra8888,
                 AlphaFormat.Premul);
+
+            RenderOptions.SetBitmapInterpolationMode(
+            VideoImage,
+            BitmapInterpolationMode.None);
 
             using (var framebuffer = bitmap.Lock())
             {
