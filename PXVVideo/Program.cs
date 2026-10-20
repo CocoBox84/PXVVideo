@@ -21,7 +21,7 @@ public class Program
 
     public static void WriteVideo(string filename)
     {
-        VideoBuffer video = new VideoBuffer(256, 256, 256); // Example dimensions and max frames
+        VideoBuffer video = new VideoBuffer(20, 20, 50); // Example dimensions and max frames
         VideoBuffer.WriteToFile(video, filename);
     }
 }

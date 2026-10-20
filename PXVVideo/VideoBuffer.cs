@@ -200,8 +200,8 @@ public class VideoFrame
 		{
 			for (int j = 0; j < size.Y; j++)
 			{
-				new Random().Next(0,255);
-				frame[i, j].Set(255, (byte)new Random().Next(0,255), (byte)new Random().Next(0,255), (byte)new Random().Next(0,255));
+				new Random().Next(0, 255);
+				frame[i, j].Set((byte)new Random().Next(255, 255), (byte)new Random().Next(0, 255), (byte)new Random().Next(0, 255), (byte)new Random().Next(0, 255));
 			}
 		}
 	}
