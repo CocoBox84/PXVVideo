@@ -2,7 +2,7 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 
-namespace PXVideoTest;
+namespace WXV.PXVideoTest;
 
 public partial class App : Application
 {

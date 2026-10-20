@@ -1,7 +1,7 @@
 ﻿using Avalonia;
 using System;
 
-namespace PXVideoTest;
+namespace WXV.PXVideoTest;
 
 class Program
 {

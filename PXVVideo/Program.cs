@@ -1,6 +1,6 @@
 ﻿using System;
 
-namespace PXVVideo;
+namespace WXV.PXVVideo;
 
 public class Program
 {

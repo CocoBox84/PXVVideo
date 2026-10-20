@@ -2,7 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.Drawing;
 
-namespace PXVVideo;
+namespace WXV.PXVVideo;
 
 public interface ISetter
 {

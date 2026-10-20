@@ -8,9 +8,9 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
-using PXVVideo;
+using WXV.PXVVideo;
 
-namespace PXVideoTest;
+namespace WXV.PXVideoTest;
 
 public partial class MainWindow : Window
 {
