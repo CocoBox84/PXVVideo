@@ -20,7 +20,6 @@ namespace WXV.PXVVideo;
 			// Get frame and send to callback
 			int total = videoBuffer.maxFrames;
 			for (int i = 0; i < total; i++) {
-				Thread.Sleep(100); // Simulate frame delay
 				callback(videoBuffer.GetFrame(i), i);
 			}
         }

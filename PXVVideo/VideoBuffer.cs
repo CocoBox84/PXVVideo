@@ -191,19 +191,8 @@ public class VideoFrame
 
 	public VideoFrame(int width, int height)
 	{
-		// Create blank.
 		size = new(width, height);
 		frame = new ARGB[size.X, size.Y];
-
-		// Create a default ARGB value for all pixels.
-		for (int i = 0; i < size.X; i++)
-		{
-			for (int j = 0; j < size.Y; j++)
-			{
-				new Random().Next(0, 255);
-				frame[i, j].Set((byte)new Random().Next(255, 255), (byte)new Random().Next(0, 255), (byte)new Random().Next(0, 255), (byte)new Random().Next(0, 255));
-			}
-		}
 	}
 }
 
