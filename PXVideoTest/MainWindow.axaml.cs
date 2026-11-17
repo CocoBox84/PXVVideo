@@ -17,81 +17,178 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        Loaded += async (_, _) => await StartPlaybackAsync();
+
+        Loaded += async (_, _) =>
+            await StartPlaybackAsync();
     }
 
     private async Task StartPlaybackAsync()
     {
-        PlaybackStatus.Text = "Loading video...";
-        PlaybackStatus.IsVisible = true;
+        PlaybackStatus.Text =
+            "Loading video...";
+
+        PlaybackStatus.IsVisible =
+            true;
 
         try
         {
-            string videoPath = Path.Combine(AppContext.BaseDirectory, "video.pxv");
-            await Task.Run(() => PlayVideo(videoPath));
-            PlaybackStatus.IsVisible = false;
+            string videoPath =
+                Path.Combine(
+                    AppContext.BaseDirectory,
+                    "video.pxv");
+
+            await Task.Run(
+                () => PlayVideo(videoPath));
+
+            PlaybackStatus.IsVisible =
+                false;
         }
-        catch (Exception exception) when (
-            exception is IOException ||
-            exception is InvalidDataException ||
-            exception is ArgumentException)
+        catch (
+            Exception exception)
+            when (
+                exception is IOException ||
+                exception is InvalidDataException ||
+                exception is ArgumentException)
         {
-            Console.Error.WriteLine(exception);
-            PlaybackStatus.Text = $"Unable to play video: {exception.Message}";
+            Console.Error.WriteLine(
+                exception);
+
+            PlaybackStatus.Text =
+                $"Unable to play video: {exception.Message}";
         }
     }
 
     private void PlayVideo(string videoPath)
     {
-        var videoPlayer = new VideoPlayer(videoPath);
-        videoPlayer.Play((VideoFrame frame, int index) =>
-        {
-            ARGB[,] data = frame.frame;
-            int width = frame.size.X;
-            int height = frame.size.Y;
-            bool hasAlpha = false;
-            for (int y = 0; y < height && !hasAlpha; y++)
+        VideoPlayer player =
+            new(videoPath);
+
+        player.Play(
+            (VideoFrame frame, int index) =>
             {
-                for (int x = 0; x < width; x++)
+                ARGB[,] data =
+                    frame.Pixels;
+
+                int width =
+                    frame.Size.X;
+
+                int height =
+                    frame.Size.Y;
+
+                bool hasAlpha =
+                    false;
+
+                for (
+                    int y = 0;
+                    y < height && !hasAlpha;
+                    y++)
                 {
-                    if (data[x, y].A != 0)
+                    for (
+                        int x = 0;
+                        x < width;
+                        x++)
                     {
-                        hasAlpha = true;
-                        break;
+                        if (
+                            data[x, y].A != 0)
+                        {
+                            hasAlpha =
+                                true;
+
+                            break;
+                        }
                     }
                 }
-            }
 
-            Console.WriteLine($"Processing frame {index} of size {width}x{height}");
+                Console.WriteLine(
+                    $"Processing frame {index} ({width}x{height})");
 
-            var bitmap = new WriteableBitmap(
-                new PixelSize(width, height),
-                new Vector(96, 96), // Dpi, but it looks fuzzy if the resolution is small.
-                PixelFormat.Bgra8888,
-                AlphaFormat.Premul);
+                var bitmap =
+                    new WriteableBitmap(
+                        new PixelSize(
+                            width,
+                            height),
 
-            RenderOptions.SetBitmapInterpolationMode(
-            VideoImage,
-            BitmapInterpolationMode.None);
+                        new Vector(
+                            96,
+                            96),
 
-            using (var framebuffer = bitmap.Lock())
-            {
-                for (int y = 0; y < height; y++)
-                {
-                    for (int x = 0; x < width; x++)
+                        PixelFormat.Bgra8888,
+
+                        AlphaFormat.Premul);
+
+                Dispatcher.UIThread.Post(
+                    () =>
                     {
-                        ARGB argb = data[x, y];
-                        byte alpha = hasAlpha ? argb.A : byte.MaxValue;
-                        int offset = y * framebuffer.RowBytes + x * 4;
-                        Marshal.WriteByte(framebuffer.Address, offset, (byte)(argb.B * alpha / 255));
-                        Marshal.WriteByte(framebuffer.Address, offset + 1, (byte)(argb.G * alpha / 255));
-                        Marshal.WriteByte(framebuffer.Address, offset + 2, (byte)(argb.R * alpha / 255));
-                        Marshal.WriteByte(framebuffer.Address, offset + 3, alpha);
+                        RenderOptions.SetBitmapInterpolationMode(
+                            VideoImage,
+                            BitmapInterpolationMode.None);
+                    });
+
+                using (
+                    var framebuffer =
+                        bitmap.Lock())
+                {
+                    for (
+                        int y = 0;
+                        y < height;
+                        y++)
+                    {
+                        for (
+                            int x = 0;
+                            x < width;
+                            x++)
+                        {
+                            ARGB pixel =
+                                data[x, y];
+
+                            byte alpha =
+                                hasAlpha
+                                    ? pixel.A
+                                    : byte.MaxValue;
+
+                            int offset =
+                                y *
+                                framebuffer.RowBytes
+                                + x * 4;
+
+                            Marshal.WriteByte(
+                                framebuffer.Address,
+                                offset,
+                                (byte)(
+                                    pixel.B *
+                                    alpha /
+                                    255));
+
+                            Marshal.WriteByte(
+                                framebuffer.Address,
+                                offset + 1,
+                                (byte)(
+                                    pixel.G *
+                                    alpha /
+                                    255));
+
+                            Marshal.WriteByte(
+                                framebuffer.Address,
+                                offset + 2,
+                                (byte)(
+                                    pixel.R *
+                                    alpha /
+                                    255));
+
+                            Marshal.WriteByte(
+                                framebuffer.Address,
+                                offset + 3,
+                                alpha);
+                        }
                     }
                 }
-            }
 
-            Dispatcher.UIThread.Post(() => VideoImage.Source = bitmap);
-        });
+                Dispatcher.UIThread.Post(
+                    () =>
+                    {
+                        VideoImage.Source =
+                            bitmap;
+                    });
+            });
     }
 }

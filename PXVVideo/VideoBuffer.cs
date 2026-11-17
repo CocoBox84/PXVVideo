@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Drawing;
+using System.IO.Compression;
 
 namespace WXV.PXVVideo;
 
@@ -10,204 +11,600 @@ public interface ISetter
 	object Get();
 }
 
+/*
 public static class MagicNumber
 {
 	public static readonly byte[] Value = { 0x70, 0x78, 0x76, 0x69, 0x64, 0x65, 0x6f };
+}
+*/
+
+public static class MagicNumber
+{
+    public static readonly byte[] Value =
+    {
+        0x70, // p
+        0x78, // x
+        0x76, // v
+        0x69, // i
+        0x64, // d
+        0x65, // e
+        0x6F  // o
+    };
 }
 
 public struct VideoBufferType { }
 
 public class VideoBuffer
 {
-	private const byte CurrentVersion = 2;
-	private const byte LegacyVersion = 1;
+    private const byte Version = 3;
 
-	public static VideoBuffer ReadFromFile(string path)
-	{
-		byte[] file = File.ReadAllBytes(path);
-		int versionOffset = MagicNumber.Value.Length;
-		int legacyHeaderLength = versionOffset + 4;
-		if (file.Length < legacyHeaderLength)
-			throw new InvalidDataException("Video file is too short to contain a complete header.");
+    public int Width { get; }
 
-		if (!file.AsSpan(0, MagicNumber.Value.Length).SequenceEqual(MagicNumber.Value))
-			throw new InvalidDataException("Magic number does not match!");
+    public int Height { get; }
 
-		int version = file[versionOffset];
-		int width;
-		int height;
-		int frameCount;
-		int headerLength;
+    public int FPS { get; set; }
 
-		if (version == CurrentVersion)
-		{
-			headerLength = versionOffset + 1 + 3 * sizeof(int);
-			if (file.Length < headerLength)
-				throw new InvalidDataException("Video file is too short to contain a complete header.");
+    public int KeyframeInterval { get; set; } = 30;
 
-			width = BinaryPrimitives.ReadInt32LittleEndian(file.AsSpan(versionOffset + 1, sizeof(int)));
-			height = BinaryPrimitives.ReadInt32LittleEndian(file.AsSpan(versionOffset + 1 + sizeof(int), sizeof(int)));
-			frameCount = BinaryPrimitives.ReadInt32LittleEndian(file.AsSpan(versionOffset + 1 + 2 * sizeof(int), sizeof(int)));
-		}
-		else
-		{
-			headerLength = legacyHeaderLength;
-			width = file[versionOffset + 1];
-			height = file[versionOffset + 2];
-			frameCount = file[versionOffset + 3];
+    private readonly List<VideoFrame> _frames =
+        new();
 
-			// Older files used the frame count in place of the version byte.
-			if (version != LegacyVersion && version != frameCount)
-				throw new InvalidDataException($"Video version {version} is not supported.");
-		}
+    public IReadOnlyList<VideoFrame> Frames =>
+        _frames;
 
-		if (width <= 0 || height <= 0 || frameCount < 0)
-			throw new InvalidDataException("Video dimensions must be positive and frame count cannot be negative.");
+    public int FrameCount =>
+        _frames.Count;
 
-		long expectedLength = headerLength + (long)width * height * frameCount * 4;
-		if (file.Length != expectedLength)
-			throw new InvalidDataException($"Video data length is {file.Length}, expected {expectedLength} bytes.");
+    public VideoBuffer(
+        int width,
+        int height,
+        int fps)
+    {
+        Width = width;
+        Height = height;
+        FPS = fps;
+    }
 
-		VideoBuffer video = new(width, height, frameCount);
-		int offset = headerLength;
-		for (int frameIndex = 0; frameIndex < frameCount; frameIndex++)
-		{
-			VideoFrame frame = new(width, height);
-			for (int x = 0; x < width; x++)
-			{
-				for (int y = 0; y < height; y++)
-				{
-					frame.frame[x, y].Set(file[offset], file[offset + 1], file[offset + 2], file[offset + 3]);
-					offset += 4;
-				}
-			}
-			video.frames[frameIndex] = frame;
-		}
+    public void AddFrame(VideoFrame frame)
+    {
+        if (frame.Size.X != Width ||
+            frame.Size.Y != Height)
+        {
+            throw new InvalidOperationException(
+                "Frame dimensions mismatch.");
+        }
 
-		return video;
-	}
+        _frames.Add(frame);
+    }
 
-	public static void WriteToFile(VideoBuffer video, string path)
-	{
-		List<byte> file = new List<byte>();
-		file.AddRange(MagicNumber.Value);
-		file.Add(CurrentVersion);
-		AddInt32LittleEndian(file, video.dimensions.X);
-		AddInt32LittleEndian(file, video.dimensions.Y);
-		AddInt32LittleEndian(file, video.frames.Length);
+    public VideoFrame GetFrame(int index)
+    {
+        return _frames[index];
+    }
 
-		foreach (var f in video.frames)
-		{
-			var frame = f;
-			if (frame == null) frame = new VideoFrame(video.dimensions.X, video.dimensions.Y);
-			for (int i = 0; i < frame.size.X; i++)
-			{
-				for (int j = 0; j < frame.size.Y; j++)
-				{
-					file.Add(frame.frame[i, j].A);
-					file.Add(frame.frame[i, j].R);
-					file.Add(frame.frame[i, j].G);
-					file.Add(frame.frame[i, j].B);
-				}
-			}
-		}
+    public VideoFrame NewFrame()
+    {
+        return new VideoFrame(
+            Width,
+            Height);
+    }
 
-		File.WriteAllBytes(path, file.ToArray());
-	}
+    public static void WriteToFile(
+        VideoBuffer video,
+        string path)
+    {
+        using FileStream fs =
+            File.Create(path);
 
-	private static void AddInt32LittleEndian(List<byte> destination, int value)
-	{
-		Span<byte> bytes = stackalloc byte[sizeof(int)];
-		BinaryPrimitives.WriteInt32LittleEndian(bytes, value);
-		for (int i = 0; i < bytes.Length; i++)
-			destination.Add(bytes[i]);
-	}
+        using BinaryWriter bw =
+            new(fs);
 
-	public VideoBuffer(int width, int height, int maxframes)
-	{
-		dimensions = new Point(width, height);
-		this.maxFrames = maxframes;
-		frames = new VideoFrame[maxframes];
-	}
+        //----------------------------------------
+        // HEADER
+        //----------------------------------------
 
-	public int maxFrames;
-	public Point dimensions;
+        bw.Write(MagicNumber.Value);
 
-	public VideoFrame[] frames;
+        bw.Write(Version);
 
-	public VideoFrame NewFrame()
-	{
-		return new VideoFrame(dimensions.X, dimensions.Y);
-	}
+        bw.Write(video.Width);
+        bw.Write(video.Height);
 
-	public VideoFrame AddFrame(VideoFrame f)
-	{
-		int index = Array.FindIndex(frames, frame => frame == null);
-		if (index < 0)
-			throw new InvalidOperationException("The video buffer has no remaining frame slots.");
-		frames[index] = f;
-		return frames[index];
-	}
+        bw.Write(video.FPS);
 
-	public VideoFrame AddNewFrame()
-	{
-		return AddFrame(NewFrame());
-	}
+        bw.Write(video.FrameCount);
 
-	public void DisplayBytes()
-	{
-		int frameIndex = 0;
-		foreach (var f in frames)
-		{
-			frameIndex++;
-			Console.WriteLine($"Frame {frameIndex}:");
-			var frame = f;
-			if (f == null) frame = new VideoFrame(dimensions.X, dimensions.Y);
-			for (int i = 0; i < frame.size.X; i++)
-			{
-				for (int j = 0; j < frame.size.Y; j++)
-				{
-					Console.WriteLine($"ARGB({frame.frame[i, j].A}, {frame.frame[i, j].R}, {frame.frame[i, j].G}, {frame.frame[i, j].B})");
-				}
-			}
-			Console.WriteLine(); // Add a blank line between frames for readability.
-		}
-	}
+        bw.Write(video.KeyframeInterval);
 
-	public VideoFrame GetFrame(int index)
-	{
-		if (index < 0 || index >= frames.Length)
-			throw new ArgumentOutOfRangeException(nameof(index), index, "Frame index is out of range.");
-		var frame = frames[index];
-		if (frame == null) frame = new VideoFrame(dimensions.X, dimensions.Y);
-		return frame;
-	}
+        //----------------------------------------
+        // FRAMES
+        //----------------------------------------
+
+        VideoFrame? previous = null;
+
+        for (int i = 0;
+             i < video.FrameCount;
+             i++)
+        {
+            VideoFrame current =
+                video._frames[i];
+
+            bool keyframe =
+                previous == null ||
+                i % video.KeyframeInterval == 0;
+
+            if (keyframe)
+            {
+                byte[] raw =
+                    SerializeKeyframe(
+                        current);
+
+                byte[] compressed =
+                    Compress(raw);
+
+                bw.Write(
+                    (byte)FrameType.Keyframe);
+
+                bw.Write(raw.Length);
+
+                bw.Write(compressed.Length);
+
+                bw.Write(compressed);
+            }
+            else
+            {
+                List<PixelDelta> deltas =
+                    BuildDelta(
+                        previous!,
+                        current);
+
+                byte[] raw =
+                    SerializeDelta(
+                        deltas);
+
+                byte[] compressed =
+                    Compress(raw);
+
+                bw.Write(
+                    (byte)FrameType.Delta);
+
+                bw.Write(raw.Length);
+
+                bw.Write(compressed.Length);
+
+                bw.Write(compressed);
+            }
+
+            previous = current;
+        }
+    }
+
+    public static VideoBuffer ReadFromFile(
+        string path)
+    {
+        using FileStream fs =
+            File.OpenRead(path);
+
+        using BinaryReader br =
+            new(fs);
+
+        byte[] magic =
+            br.ReadBytes(
+                MagicNumber.Value.Length);
+
+        if (!magic.SequenceEqual(
+                MagicNumber.Value))
+        {
+            throw new InvalidDataException(
+                "Invalid PXV file.");
+        }
+
+        byte version =
+            br.ReadByte();
+
+        if (version != Version)
+        {
+            throw new InvalidDataException(
+                $"Unsupported version {version}");
+        }
+
+        int width =
+            br.ReadInt32();
+
+        int height =
+            br.ReadInt32();
+
+        int fps =
+            br.ReadInt32();
+
+        int frameCount =
+            br.ReadInt32();
+
+        int keyframeInterval =
+            br.ReadInt32();
+
+        VideoBuffer video =
+            new(width, height, fps);
+
+        video.KeyframeInterval =
+            keyframeInterval;
+
+        VideoFrame? previous = null;
+
+        for (int i = 0;
+             i < frameCount;
+             i++)
+        {
+            FrameType type =
+                (FrameType)br.ReadByte();
+
+            int rawLength =
+                br.ReadInt32();
+
+            int compressedLength =
+                br.ReadInt32();
+
+            byte[] compressed =
+                br.ReadBytes(
+                    compressedLength);
+
+            byte[] raw =
+                Decompress(
+                    compressed);
+
+            VideoFrame frame;
+
+            if (type ==
+                FrameType.Keyframe)
+            {
+                frame =
+                    DeserializeKeyframe(
+                        raw,
+                        width,
+                        height);
+            }
+            else
+            {
+                frame =
+                    ApplyDelta(
+                        previous!,
+                        raw);
+            }
+
+            video.AddFrame(frame);
+
+            previous = frame;
+        }
+
+        return video;
+    }
+
+    public void DisplayBytes()
+    {
+        int frameNumber = 0;
+
+        foreach (var frame in _frames)
+        {
+            frameNumber++;
+
+            Console.WriteLine(
+                $"FRAME {frameNumber}");
+
+            for (int y = 0;
+                 y < frame.Size.Y;
+                 y++)
+            {
+                for (int x = 0;
+                     x < frame.Size.X;
+                     x++)
+                {
+                    var p =
+                        frame.Pixels[x, y];
+
+                    Console.WriteLine(
+                        $"ARGB({p.A},{p.R},{p.G},{p.B})");
+                }
+            }
+
+            Console.WriteLine();
+        }
+    }
+
+    //------------------------------------------------------
+    // KEYFRAME SERIALIZATION
+    //------------------------------------------------------
+
+    private static byte[]
+        SerializeKeyframe(
+            VideoFrame frame)
+    {
+        byte[] bytes =
+            new byte[
+                frame.Size.X *
+                frame.Size.Y *
+                4];
+
+        int offset = 0;
+
+        for (int y = 0;
+             y < frame.Size.Y;
+             y++)
+        {
+            for (int x = 0;
+                 x < frame.Size.X;
+                 x++)
+            {
+                var p =
+                    frame.Pixels[x, y];
+
+                bytes[offset++] = p.A;
+                bytes[offset++] = p.R;
+                bytes[offset++] = p.G;
+                bytes[offset++] = p.B;
+            }
+        }
+
+        return bytes;
+    }
+
+    private static VideoFrame
+        DeserializeKeyframe(
+            byte[] data,
+            int width,
+            int height)
+    {
+        VideoFrame frame =
+            new(width, height);
+
+        int offset = 0;
+
+        for (int y = 0;
+             y < height;
+             y++)
+        {
+            for (int x = 0;
+                 x < width;
+                 x++)
+            {
+                frame.Pixels[x, y].Set(
+                    data[offset],
+                    data[offset + 1],
+                    data[offset + 2],
+                    data[offset + 3]);
+
+                offset += 4;
+            }
+        }
+
+        return frame;
+    }
+
+    //------------------------------------------------------
+    // DELTA
+    //------------------------------------------------------
+
+    private static List<PixelDelta>
+        BuildDelta(
+            VideoFrame previous,
+            VideoFrame current)
+    {
+        List<PixelDelta> deltas =
+            new();
+
+        int index = 0;
+
+        for (int y = 0;
+             y < current.Size.Y;
+             y++)
+        {
+            for (int x = 0;
+                 x < current.Size.X;
+                 x++)
+            {
+                var a =
+                    previous.Pixels[x, y];
+
+                var b =
+                    current.Pixels[x, y];
+
+                if (a.A != b.A ||
+                    a.R != b.R ||
+                    a.G != b.G ||
+                    a.B != b.B)
+                {
+                    deltas.Add(
+                        new PixelDelta
+                        {
+                            PixelIndex = index,
+                            A = b.A,
+                            R = b.R,
+                            G = b.G,
+                            B = b.B
+                        });
+                }
+
+                index++;
+            }
+        }
+
+        return deltas;
+    }
+
+    private static byte[]
+        SerializeDelta(
+            List<PixelDelta> deltas)
+    {
+        using MemoryStream ms =
+            new();
+
+        using BinaryWriter bw =
+            new(ms);
+
+        bw.Write(deltas.Count);
+
+        foreach (var d in deltas)
+        {
+            bw.Write(d.PixelIndex);
+
+            bw.Write(d.A);
+            bw.Write(d.R);
+            bw.Write(d.G);
+            bw.Write(d.B);
+        }
+
+        return ms.ToArray();
+    }
+
+    private static VideoFrame
+        ApplyDelta(
+            VideoFrame previous,
+            byte[] raw)
+    {
+        VideoFrame frame =
+            previous.Clone();
+
+        using MemoryStream ms =
+            new(raw);
+
+        using BinaryReader br =
+            new(ms);
+
+        int count =
+            br.ReadInt32();
+
+        for (int i = 0;
+             i < count;
+             i++)
+        {
+            int pixelIndex =
+                br.ReadInt32();
+
+            byte a =
+                br.ReadByte();
+
+            byte r =
+                br.ReadByte();
+
+            byte g =
+                br.ReadByte();
+
+            byte b =
+                br.ReadByte();
+
+            int x =
+                pixelIndex %
+                frame.Size.X;
+
+            int y =
+                pixelIndex /
+                frame.Size.X;
+
+            frame.Pixels[x, y]
+                .Set(a, r, g, b);
+        }
+
+        return frame;
+    }
+
+    //------------------------------------------------------
+    // COMPRESSION
+    //------------------------------------------------------
+
+    private static byte[] Compress(
+        byte[] data)
+    {
+        using MemoryStream output =
+            new();
+
+        using (DeflateStream deflate =
+            new(
+                output,
+                CompressionLevel.SmallestSize))
+        {
+            deflate.Write(data);
+        }
+
+        return output.ToArray();
+    }
+
+    private static byte[] Decompress(
+        byte[] data)
+    {
+        using MemoryStream input =
+            new(data);
+
+        using DeflateStream deflate =
+            new(
+                input,
+                CompressionMode.Decompress);
+
+        using MemoryStream output =
+            new();
+
+        deflate.CopyTo(output);
+
+        return output.ToArray();
+    }
 }
 
-public class VideoFrame
+public enum FrameType : byte
 {
-	public Point size;
-	public ARGB[,] frame;
-
-	public VideoFrame(int width, int height)
-	{
-		size = new(width, height);
-		frame = new ARGB[size.X, size.Y];
-	}
+    Keyframe = 0,
+    Delta = 1
 }
 
 public struct ARGB
 {
-	public byte A;
-	public byte R;
-	public byte G;
-	public byte B;
+    public byte A;
+    public byte R;
+    public byte G;
+    public byte B;
 
-	public void Set(byte a, byte r, byte g, byte b)
-	{
-		A = a;
-		R = r;
-		G = g;
-		B = b;
-	}
+    public void Set(byte a, byte r, byte g, byte b)
+    {
+        A = a;
+        R = r;
+        G = g;
+        B = b;
+    }
+}
+
+public struct PixelDelta
+{
+    public int PixelIndex;
+
+    public byte A;
+    public byte R;
+    public byte G;
+    public byte B;
+}
+
+public class VideoFrame
+{
+    public Point Size { get; }
+
+    public ARGB[,] Pixels { get; }
+
+    public VideoFrame(int width, int height)
+    {
+        Size = new Point(width, height);
+        Pixels = new ARGB[width, height];
+    }
+
+    public VideoFrame Clone()
+    {
+        VideoFrame clone =
+            new(Size.X, Size.Y);
+
+        for (int y = 0; y < Size.Y; y++)
+        {
+            for (int x = 0; x < Size.X; x++)
+            {
+                clone.Pixels[x, y] =
+                    Pixels[x, y];
+            }
+        }
+
+        return clone;
+    }
 }
