@@ -1,4 +1,5 @@
 ﻿using System;
+using System.IO;
 
 namespace WXV.PXVVideo;
 
@@ -6,8 +7,10 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        string output =
-            "../../../../video.pxv";
+        string output = Path.GetFullPath(
+            args.Length > 0
+                ? args[0]
+                : Path.Combine(AppContext.BaseDirectory, "../../../../", "video.pxv"));
 
         WriteVideo(output);
 
