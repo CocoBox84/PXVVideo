@@ -35,6 +35,7 @@ public partial class MainWindow : Window
             string videoPath =
                 Path.Combine(
                     AppContext.BaseDirectory,
+                    "../../../../",
                     "video.pxv");
 
             await Task.Run(
